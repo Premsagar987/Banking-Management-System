@@ -1,0 +1,19 @@
+# Optional local development database; never use production credentials here.
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${BANK_DB_PASSWORD:?Set a local BANK_DB_PASSWORD first}
+      MYSQL_DATABASE: banking_system
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - bank-data:/var/lib/mysql
+      - ./Databases/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+volumes:
+  bank-data:
