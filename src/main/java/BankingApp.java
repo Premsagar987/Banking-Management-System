@@ -3,11 +3,16 @@ import java.util.Scanner;
 
 public class BankingApp {
 
-    private static final String url = "jdbc:mysql://localhost:3306/banking_system";
-    private static final String username = "root";
-    private static final String password = "YOUR_MYSQL_PASSWORD";
+    private static final String url = System.getenv().getOrDefault("BANK_DB_URL", "jdbc:mysql://localhost:3306/banking_system");
+    private static final String username = System.getenv().getOrDefault("BANK_DB_USER", "root");
+    private static final String password = System.getenv("BANK_DB_PASSWORD");
 
     public static void main(String[] args) throws ClassNotFoundException, SQLException {
+
+        if (password == null) {
+            System.err.println("Set BANK_DB_PASSWORD before starting the application.");
+            return;
+        }
 
         try {
             Class.forName("com.mysql.cj.jdbc.Driver");

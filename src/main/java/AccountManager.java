@@ -18,6 +18,10 @@ public class AccountManager {
 
         System.out.print("Enter Amount: ");
         double amount = scanner.nextDouble();
+        if (!Double.isFinite(amount) || amount <= 0) {
+            System.out.println("Amount must be a positive, finite number.");
+            return;
+        }
 
         scanner.nextLine();
 
@@ -94,6 +98,10 @@ public class AccountManager {
 
         System.out.print("Enter Amount: ");
         double amount = scanner.nextDouble();
+        if (!Double.isFinite(amount) || amount <= 0) {
+            System.out.println("Amount must be a positive, finite number.");
+            return;
+        }
 
         scanner.nextLine();
 
@@ -184,6 +192,10 @@ public class AccountManager {
 
         System.out.print("Enter Amount: ");
         double amount = scanner.nextDouble();
+        if (!Double.isFinite(amount) || amount <= 0) {
+            System.out.println("Amount must be a positive, finite number.");
+            return;
+        }
 
         scanner.nextLine();
 

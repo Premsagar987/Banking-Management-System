@@ -26,6 +26,10 @@ public class Accounts {
 
             System.out.print("Enter Initial Amount: ");
             double balance = scanner.nextDouble();
+            while (!Double.isFinite(balance) || balance < 0) {
+                System.out.print("Enter a non-negative finite initial amount: ");
+                balance = scanner.nextDouble();
+            }
 
             scanner.nextLine();
 
