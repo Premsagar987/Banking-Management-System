@@ -1,347 +1,157 @@
+import java.math.BigDecimal;
 import java.sql.*;
 import java.util.Scanner;
 
+/** All balance changes happen in transactions; withdrawals are guarded by available funds. */
 public class AccountManager {
-
-    private Connection connection;
-    private Scanner scanner;
+    private final Connection connection;
+    private final Scanner scanner;
 
     AccountManager(Connection connection, Scanner scanner) {
         this.connection = connection;
         this.scanner = scanner;
     }
 
-
-    public void credit_money(long account_number) throws SQLException {
-
-        scanner.nextLine();
-
+    private BigDecimal readAmount() {
         System.out.print("Enter Amount: ");
-        double amount = scanner.nextDouble();
-        if (!Double.isFinite(amount) || amount <= 0) {
-            System.out.println("Amount must be a positive, finite number.");
-            return;
-        }
-
-        scanner.nextLine();
-
-        System.out.print("Enter Security Pin: ");
-        String security_pin = scanner.nextLine();
-
         try {
-            connection.setAutoCommit(false);
-
-            if (account_number != 0) {
-
-                PreparedStatement preparedStatement =
-                        connection.prepareStatement(
-                                "SELECT * FROM Accounts " +
-                                        "WHERE account_number = ? AND security_pin = ?"
-                        );
-
-                preparedStatement.setLong(1, account_number);
-                preparedStatement.setString(2, security_pin);
-
-                ResultSet resultSet = preparedStatement.executeQuery();
-
-                if (resultSet.next()) {
-
-                    String credit_query =
-                            "UPDATE Accounts SET balance = balance + ? " +
-                                    "WHERE account_number = ?";
-
-                    PreparedStatement preparedStatement1 =
-                            connection.prepareStatement(credit_query);
-
-                    preparedStatement1.setDouble(1, amount);
-                    preparedStatement1.setLong(2, account_number);
-
-                    int rowsAffected =
-                            preparedStatement1.executeUpdate();
-
-                    if (rowsAffected > 0) {
-
-                        System.out.println(
-                                "Rs." + amount + " credited Successfully"
-                        );
-
-                        connection.commit();
-                        return;
-
-                    } else {
-
-                        System.out.println("Transaction Failed!");
-                        connection.rollback();
-                    }
-
-                } else {
-
-                    System.out.println("Invalid Security Pin!");
-                }
-            }
-
-        } catch (SQLException e) {
-
-            connection.rollback();
-            e.printStackTrace();
-
-        } finally {
-
-            connection.setAutoCommit(true);
+            return Money.parse(scanner.nextLine(), false);
+        } catch (IllegalArgumentException e) {
+            System.out.println(e.getMessage());
+            return null;
         }
     }
 
-
-    public void debit_money(long account_number) throws SQLException {
-
-        scanner.nextLine();
-
-        System.out.print("Enter Amount: ");
-        double amount = scanner.nextDouble();
-        if (!Double.isFinite(amount) || amount <= 0) {
-            System.out.println("Amount must be a positive, finite number.");
-            return;
-        }
-
-        scanner.nextLine();
-
+    private String readPin() {
         System.out.print("Enter Security Pin: ");
-        String security_pin = scanner.nextLine();
-
-        try {
-            connection.setAutoCommit(false);
-
-            if (account_number != 0) {
-
-                PreparedStatement preparedStatement =
-                        connection.prepareStatement(
-                                "SELECT * FROM Accounts " +
-                                        "WHERE account_number = ? AND security_pin = ?"
-                        );
-
-                preparedStatement.setLong(1, account_number);
-                preparedStatement.setString(2, security_pin);
-
-                ResultSet resultSet = preparedStatement.executeQuery();
-
-                if (resultSet.next()) {
-
-                    double current_balance =
-                            resultSet.getDouble("balance");
-
-                    if (amount <= current_balance) {
-
-                        String debit_query =
-                                "UPDATE Accounts SET balance = balance - ? " +
-                                        "WHERE account_number = ?";
-
-                        PreparedStatement preparedStatement1 =
-                                connection.prepareStatement(debit_query);
-
-                        preparedStatement1.setDouble(1, amount);
-                        preparedStatement1.setLong(2, account_number);
-
-                        int rowsAffected =
-                                preparedStatement1.executeUpdate();
-
-                        if (rowsAffected > 0) {
-
-                            System.out.println(
-                                    "Rs." + amount + " debited Successfully"
-                            );
-
-                            connection.commit();
-                            return;
-
-                        } else {
-
-                            System.out.println("Transaction Failed!");
-                            connection.rollback();
-                        }
-
-                    } else {
-
-                        System.out.println("Insufficient Balance!");
-                    }
-
-                } else {
-
-                    System.out.println("Invalid Pin!");
-                }
-            }
-
-        } catch (SQLException e) {
-
-            connection.rollback();
-            e.printStackTrace();
-
-        } finally {
-
-            connection.setAutoCommit(true);
-        }
+        return scanner.nextLine();
     }
 
-
-    public void transfer_money(long sender_account_number)
-            throws SQLException {
-
+    public void credit_money(long account) throws SQLException {
         scanner.nextLine();
+        BigDecimal amount = readAmount();
+        if (amount == null) return;
+        change(account, 0, amount, readPin(), false);
+    }
 
+    public void debit_money(long account) throws SQLException {
+        scanner.nextLine();
+        BigDecimal amount = readAmount();
+        if (amount == null) return;
+        change(account, 0, amount, readPin(), true);
+    }
+
+    public void transfer_money(long sender) throws SQLException {
+        scanner.nextLine();
         System.out.print("Enter Receiver Account Number: ");
-        long receiver_account_number = scanner.nextLong();
-
-        System.out.print("Enter Amount: ");
-        double amount = scanner.nextDouble();
-        if (!Double.isFinite(amount) || amount <= 0) {
-            System.out.println("Amount must be a positive, finite number.");
+        long receiver;
+        try { receiver = Long.parseLong(scanner.nextLine().trim()); }
+        catch (NumberFormatException e) { System.out.println("Invalid account number."); return; }
+        if (receiver <= 0 || receiver == sender) {
+            System.out.println("Choose a different, valid recipient.");
             return;
         }
+        BigDecimal amount = readAmount();
+        if (amount == null) return;
+        change(sender, receiver, amount, readPin(), true);
+    }
 
-        scanner.nextLine();
-
-        System.out.print("Enter Security Pin: ");
-        String security_pin = scanner.nextLine();
-
+    private void change(long account, long receiver, BigDecimal amount, String pin, boolean debit)
+            throws SQLException {
+        if (account <= 0) { System.out.println("Invalid account."); return; }
+        connection.setAutoCommit(false);
         try {
-            connection.setAutoCommit(false);
-
-            if (sender_account_number != 0 &&
-                    receiver_account_number != 0) {
-
-                PreparedStatement preparedStatement =
-                        connection.prepareStatement(
-                                "SELECT * FROM Accounts " +
-                                        "WHERE account_number = ? AND security_pin = ?"
-                        );
-
-                preparedStatement.setLong(1, sender_account_number);
-                preparedStatement.setString(2, security_pin);
-
-                ResultSet resultSet =
-                        preparedStatement.executeQuery();
-
-                if (resultSet.next()) {
-
-                    double current_balance =
-                            resultSet.getDouble("balance");
-
-                    if (amount <= current_balance) {
-
-                        // Debit sender and credit receiver
-                        String debit_query =
-                                "UPDATE Accounts SET balance = balance - ? " +
-                                        "WHERE account_number = ?";
-
-                        String credit_query =
-                                "UPDATE Accounts SET balance = balance + ? " +
-                                        "WHERE account_number = ?";
-
-
-                        PreparedStatement creditPreparedStatement =
-                                connection.prepareStatement(credit_query);
-
-                        PreparedStatement debitPreparedStatement =
-                                connection.prepareStatement(debit_query);
-
-
-                        creditPreparedStatement.setDouble(1, amount);
-                        creditPreparedStatement.setLong(
-                                2, receiver_account_number
-                        );
-
-                        debitPreparedStatement.setDouble(1, amount);
-                        debitPreparedStatement.setLong(
-                                2, sender_account_number
-                        );
-
-
-                        int rowsAffected1 =
-                                debitPreparedStatement.executeUpdate();
-
-                        int rowsAffected2 =
-                                creditPreparedStatement.executeUpdate();
-
-
-                        if (rowsAffected1 > 0 && rowsAffected2 > 0) {
-
-                            System.out.println("Transaction Successful!");
-                            System.out.println(
-                                    "Rs." + amount +
-                                            " Transferred Successfully"
-                            );
-
-                            connection.commit();
-                            return;
-
-                        } else {
-
-                            System.out.println("Transaction Failed");
-                            connection.rollback();
-                        }
-
-                    } else {
-
-                        System.out.println("Insufficient Balance!");
-                    }
-
-                } else {
-
-                    System.out.println("Invalid Security Pin!");
-                }
-
-            } else {
-
-                System.out.println("Invalid account number");
+            if (!authenticate(account, pin)) {
+                connection.rollback();
+                System.out.println("Invalid account or PIN.");
+                return;
             }
 
-        } catch (SQLException e) {
-
+            String sql = debit
+                    ? "UPDATE Accounts SET balance=balance-? WHERE account_number=? AND balance>=?"
+                    : "UPDATE Accounts SET balance=balance+? WHERE account_number=?";
+            try (PreparedStatement update = connection.prepareStatement(sql)) {
+                update.setBigDecimal(1, amount);
+                update.setLong(2, account);
+                if (debit) update.setBigDecimal(3, amount);
+                if (update.executeUpdate() != 1) {
+                    connection.rollback();
+                    System.out.println("Insufficient balance or transaction failed.");
+                    return;
+                }
+            }
+            if (receiver != 0) {
+                try (PreparedStatement credit = connection.prepareStatement(
+                        "UPDATE Accounts SET balance=balance+? WHERE account_number=?")) {
+                    credit.setBigDecimal(1, amount);
+                    credit.setLong(2, receiver);
+                    if (credit.executeUpdate() != 1) {
+                        connection.rollback();
+                        System.out.println("Recipient not found. Transfer rolled back.");
+                        return;
+                    }
+                }
+            }
+            connection.commit();
+            System.out.println("Transaction successful: Rs. " + amount);
+        } catch (SQLException | RuntimeException e) {
             connection.rollback();
-            e.printStackTrace();
-
+            System.out.println("Transaction failed and was rolled back.");
         } finally {
-
             connection.setAutoCommit(true);
         }
     }
 
-
-    public void getBalance(long account_number) {
-
-        scanner.nextLine();
-
-        System.out.print("Enter Security Pin: ");
-        String security_pin = scanner.nextLine();
-
-        try {
-
-            PreparedStatement preparedStatement =
-                    connection.prepareStatement(
-                            "SELECT balance FROM Accounts " +
-                                    "WHERE account_number = ? AND security_pin = ?"
-                    );
-
-            preparedStatement.setLong(1, account_number);
-            preparedStatement.setString(2, security_pin);
-
-            ResultSet resultSet =
-                    preparedStatement.executeQuery();
-
-            if (resultSet.next()) {
-
-                double balance =
-                        resultSet.getDouble("balance");
-
-                System.out.println("Balance: " + balance);
-
-            } else {
-
-                System.out.println("Invalid Pin!");
+    /** Called inside a transaction; SELECT FOR UPDATE keeps the PIN and balance row consistent. */
+    private boolean authenticate(long account, String pin) throws SQLException {
+        String stored;
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT security_pin FROM Accounts WHERE account_number=? FOR UPDATE")) {
+            statement.setLong(1, account);
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) return false;
+                stored = result.getString("security_pin");
             }
+        }
+        if (!CredentialHasher.verify(pin, stored)) return false;
+        if (CredentialHasher.isLegacy(stored)) {
+            try (PreparedStatement update = connection.prepareStatement(
+                    "UPDATE Accounts SET security_pin=? WHERE account_number=?")) {
+                update.setString(1, CredentialHasher.hash(pin));
+                update.setLong(2, account);
+                if (update.executeUpdate() != 1) return false;
+            }
+        }
+        return true;
+    }
 
+    public void getBalance(long account) {
+        scanner.nextLine();
+        String pin = readPin();
+        try {
+            connection.setAutoCommit(false);
+            try {
+                if (!authenticate(account, pin)) {
+                    connection.rollback();
+                    System.out.println("Invalid account or PIN.");
+                    return;
+                }
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "SELECT balance FROM Accounts WHERE account_number=?")) {
+                    statement.setLong(1, account);
+                    try (ResultSet result = statement.executeQuery()) {
+                        if (result.next()) System.out.println("Balance: " + result.getBigDecimal("balance"));
+                    }
+                }
+                connection.commit();
+            } catch (SQLException | RuntimeException e) {
+                connection.rollback();
+                System.out.println("Unable to retrieve balance.");
+            } finally {
+                connection.setAutoCommit(true);
+            }
         } catch (SQLException e) {
-
-            e.printStackTrace();
+            System.out.println("Database unavailable.");
         }
     }
 }

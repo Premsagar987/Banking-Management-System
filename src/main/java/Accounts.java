@@ -1,4 +1,5 @@
 import java.sql.*;
+import java.math.BigDecimal;
 import java.util.Scanner;
 
 public class Accounts {
@@ -25,16 +26,22 @@ public class Accounts {
             String full_name = scanner.nextLine();
 
             System.out.print("Enter Initial Amount: ");
-            double balance = scanner.nextDouble();
-            while (!Double.isFinite(balance) || balance < 0) {
-                System.out.print("Enter a non-negative finite initial amount: ");
-                balance = scanner.nextDouble();
+            BigDecimal balance;
+            while (true) {
+                try {
+                    balance = Money.parse(scanner.nextLine(), true);
+                    break;
+                } catch (IllegalArgumentException e) {
+                    System.out.print(e.getMessage() + " Try again: ");
+                }
             }
-
-            scanner.nextLine();
 
             System.out.print("Enter Security Pin: ");
             String security_pin = scanner.nextLine();
+            while (!security_pin.matches("[0-9]{4,8}")) {
+                System.out.print("Enter a 4–8 digit PIN: ");
+                security_pin = scanner.nextLine();
+            }
 
             try {
                 long account_number = generateAccountNumber();
@@ -45,8 +52,8 @@ public class Accounts {
                 preparedStatement.setLong(1, account_number);
                 preparedStatement.setString(2, full_name);
                 preparedStatement.setString(3, email);
-                preparedStatement.setDouble(4, balance);
-                preparedStatement.setString(5, security_pin);
+                preparedStatement.setBigDecimal(4, balance);
+                preparedStatement.setString(5, CredentialHasher.hash(security_pin));
 
                 int rowsAffected = preparedStatement.executeUpdate();
 

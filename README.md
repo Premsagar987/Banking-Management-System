@@ -53,6 +53,26 @@ mvn exec:java '-Dexec.mainClass=BankingApp'
 
 Use a restricted database user rather than root for anything beyond local practice. Never commit credentials.
 
+## Security and correctness improvements
+
+- New passwords and PINs use a unique random salt and PBKDF2-HMAC-SHA256 (600,000 iterations).
+- Existing plaintext demo credentials are upgraded after successful verification. Before upgrading an older database, back it up and ensure `user.password` and `Accounts.security_pin` are `VARCHAR(255)`; the included schema already uses this size.
+- Monetary amounts use `BigDecimal`, with no more than two decimal places.
+- Deposits, withdrawals and transfers use transactions, row locking and guarded balance updates; invalid recipients roll back the debit.
+
+## Automated checks
+
+```bash
+mvn verify
+java -cp target/classes:target/test-classes BankingChecks
+```
+
+For Windows PowerShell, use `java -cp "target/classes;target/test-classes" BankingChecks`. GitHub Actions also starts an isolated MySQL database and runs the JDBC integration checks covering login, balances, PIN validation, transfer and rollback.
+
+## Optional Docker database
+
+Set `BANK_DB_PASSWORD` to a new local development password, then run `docker compose up -d`. MySQL listens on localhost port 3306; the schema is loaded on first initialization. Run the Java application using the setup steps above. `docker compose down` stops the service without deleting its data volume.
+
 ## Suggested manual verification
 
 - Register two fictional users and open an account for each.
@@ -63,11 +83,11 @@ Use a restricted database user rather than root for anything beyond local practi
 - Try a transfer with an unknown recipient; check that the debit is rolled back.
 - Try a wrong PIN and confirm that the operation is denied.
 
-These are verification scenarios, not a claim that all integration tests have been run.
+These complement the automated checks and help validate the console interaction.
 
 ## Limitations and next steps
 
-The current simulator uses plaintext application passwords/PINs and floating-point amounts in Java. It does not provide production authentication, concurrent transaction guarantees or a full transaction audit ledger. Next steps are password/PIN hashing, BigDecimal money handling, stronger row locking, better exception handling, automated integration tests and a Spring Boot REST API.
+This is an educational simulator, not a real bank. Legacy credentials remain plaintext until successfully migrated; rotate any previously exposed DB credentials and do not commit them. A low-entropy PIN is not sufficient for real financial use. Future work: login/PIN attempt throttling, audit ledger, robust concurrent account-number generation, stress tests and a Spring Boot REST API.
 
 ## Author
 
